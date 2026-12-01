@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { categoryById } from "@/lib/categories";
+import {
+  fieldsForCategory,
+  formatAttributeValue,
+} from "@/lib/category-fields";
 import { isProductionSite } from "@/lib/env";
+import { jsonLdScript } from "@/lib/seo";
 import {
   getListingOgFields,
   listingOgImageUrl,
@@ -16,6 +21,8 @@ type PageProps = {
   params: Promise<{ id: string }>;
 };
 
+type ListingRecord = NonNullable<Awaited<ReturnType<typeof getListingById>>>;
+
 function listingOgImage(origin: string, id: string, alt: string) {
   const url = listingOgImageUrl(origin, id);
   return {
@@ -26,6 +33,38 @@ function listingOgImage(origin: string, id: string, alt: string) {
     type: "image/jpeg" as const,
     alt,
   };
+}
+
+/** Brand (or vehicle make) for Merchant listings — clears “no global identifier”. */
+function listingBrandName(listing: ListingRecord): string {
+  const attrs = listing.attributes ?? {};
+  const fields = fieldsForCategory(listing.categoryId, listing.subcategoryId);
+  for (const key of ["brand", "make"] as const) {
+    const raw = attrs[key]?.trim();
+    if (!raw || raw.toLowerCase() === "other") continue;
+    const field = fields.find((item) => item.id === key);
+    const label = field ? formatAttributeValue(field, raw) : raw;
+    if (label.trim()) return label.trim();
+  }
+  const seller = listing.seller?.name?.trim();
+  if (seller) return seller;
+  return "Vendors Gram";
+}
+
+function listingGtin(listing: ListingRecord): string | undefined {
+  const raw =
+    listing.attributes?.gtin?.trim() ||
+    listing.attributes?.ean?.trim() ||
+    listing.attributes?.upc?.trim();
+  if (!raw) return undefined;
+  const digits = raw.replace(/\D/g, "");
+  if (![8, 12, 13, 14].includes(digits.length)) return undefined;
+  return digits;
+}
+
+function listingMpn(listing: ListingRecord): string | undefined {
+  const raw = listing.attributes?.mpn?.trim();
+  return raw || undefined;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -82,13 +121,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-function ListingJsonLd({
-  listing,
-}: {
-  listing: NonNullable<Awaited<ReturnType<typeof getListingById>>>;
-}) {
+function ListingJsonLd({ listing }: { listing: ListingRecord }) {
   const origin = siteOrigin();
   const price = listing.contactForPrice ? undefined : listing.priceGhs;
+  const gtin = listingGtin(listing);
+  const mpn = listingMpn(listing);
   const data = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -97,6 +134,13 @@ function ListingJsonLd({
     image: listing.photoUrls.slice(0, 8),
     category: categoryById(listing.categoryId)?.name,
     url: `${origin}/listing/${listing.id}`,
+    sku: listing.id,
+    brand: {
+      "@type": "Brand",
+      name: listingBrandName(listing),
+    },
+    ...(gtin ? { gtin } : {}),
+    ...(mpn ? { mpn } : {}),
     offers: {
       "@type": "Offer",
       url: `${origin}/listing/${listing.id}`,
@@ -117,7 +161,7 @@ function ListingJsonLd({
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: jsonLdScript(data) }}
     />
   );
 }
