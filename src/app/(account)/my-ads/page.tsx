@@ -15,7 +15,7 @@ import { setListingStatus } from "@/lib/listings-store";
 import { boostDaysLeft, formatGhs, isBoosted } from "@/lib/format";
 import { searchListings } from "@/lib/search";
 import { markSellerDigestSeen } from "@/lib/seller-digest";
-import { useListings } from "@/lib/use-listings";
+import { useSellerListings } from "@/lib/use-seller-listings";
 
 function statusLabel(status: Listing["status"]) {
   if (status === "live") return "Live";
@@ -105,6 +105,8 @@ function MyAdRow({
             </div>
 
             <ListingEngagementStats
+              sellerId={listing.sellerId || listing.seller.id}
+              listingId={listing.id}
               viewCount={listing.viewCount}
               callInterestCount={listing.callInterestCount}
               className="text-xs"
@@ -184,13 +186,10 @@ function MyAdRow({
 
 function MyAds() {
   const { user, loading } = useAuth();
-  const { listings } = useListings();
+  const { listings } = useSellerListings(user?.uid);
   const [query, setQuery] = useState("");
   const posted = useSearchParams().get("posted");
-  const mine = listings.filter((listing) => {
-    if (!user) return false;
-    return listing.sellerId === user.uid || listing.seller.id === user.uid;
-  });
+  const mine = listings;
   const filtered = useMemo(
     () => searchListings(mine, query),
     [mine, query],

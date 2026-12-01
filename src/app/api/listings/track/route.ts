@@ -56,11 +56,33 @@ export async function POST(request: Request) {
     const field = type === "view" ? "viewCount" : "callInterestCount";
     const pendingField = type === "view" ? "pendingViews" : "pendingCallInterests";
     const db = adminDb();
+    const statsRef = listingRef.collection("stats").doc("engagement");
 
-    await listingRef.set(
-      { [field]: FieldValue.increment(1) },
-      { merge: true },
-    );
+    // Keep hot counters off the ad document so catalog listeners are not thrashed.
+    await db.runTransaction(async (tx) => {
+      const statsSnap = await tx.get(statsRef);
+      if (!statsSnap.exists) {
+        const listingSnap = await tx.get(listingRef);
+        const data = listingSnap.data() || {};
+        const baseViews = Number(data.viewCount || 0);
+        const baseCalls = Number(data.callInterestCount || 0);
+        tx.set(statsRef, {
+          viewCount: field === "viewCount" ? baseViews + 1 : baseViews,
+          callInterestCount:
+            field === "callInterestCount" ? baseCalls + 1 : baseCalls,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return;
+      }
+      tx.set(
+        statsRef,
+        {
+          [field]: FieldValue.increment(1),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    });
 
     // Accumulate missed engagement for the seller's daily 8am SMS digest.
     await db.doc(`users/${sellerId}`).set(

@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import {
   collection,
   collectionGroup,
@@ -80,19 +82,14 @@ function fromSnap(snap: QueryDocumentSnapshot<DocumentData>): Listing {
   return toListing(snap.id, snap.data(), sellerIdFromPath(snap.ref.path));
 }
 
-/** Full ads index — same shape the browser already loads via collectionGroup("ads"). */
+/** Process-local ads index (complements unstable_cache across isolates). */
 let adsIndex: { at: number; byId: Map<string, Listing> } | null = null;
 const ADS_INDEX_TTL_MS = 60_000;
 
-async function loadAdsIndexViaClient(): Promise<Map<string, Listing>> {
+async function fetchAdsIndexMap(): Promise<Map<string, Listing>> {
   if (!clientDb) return new Map();
-  if (adsIndex && Date.now() - adsIndex.at < ADS_INDEX_TTL_MS) {
-    return adsIndex.byId;
-  }
 
   const byId = new Map<string, Listing>();
-  // No status filter — avoids a collection-group single-field exemption that
-  // production may not have yet. Matches client subscribeListings().
   const snap = await getDocs(collectionGroup(clientDb, "ads"));
   for (const item of snap.docs) {
     if (!looksLikeListing(item.data())) continue;
@@ -107,9 +104,30 @@ async function loadAdsIndexViaClient(): Promise<Map<string, Listing>> {
     byId.set(item.id, toListing(item.id, data));
   }
 
+  return byId;
+}
+
+async function loadAdsIndexViaClient(): Promise<Map<string, Listing>> {
+  if (adsIndex && Date.now() - adsIndex.at < ADS_INDEX_TTL_MS) {
+    return adsIndex.byId;
+  }
+
+  const byId = await fetchAdsIndexMap();
   adsIndex = { at: Date.now(), byId };
   return byId;
 }
+
+/** Cross-request cache of live listings for home / category / related / sitemap. */
+const getCachedLiveListings = unstable_cache(
+  async (): Promise<Listing[]> => {
+    const all = await fetchAdsIndexMap();
+    return sortListings(
+      [...all.values()].filter((listing) => listing.status === "live"),
+    );
+  },
+  ["live-listings-v1"],
+  { revalidate: 90 },
+);
 
 async function getListingViaClient(listingId: string): Promise<Listing | null> {
   if (!clientDb) return null;
@@ -136,8 +154,8 @@ async function getListingViaClient(listingId: string): Promise<Listing | null> {
     // ignore
   }
 
-  const all = await loadAdsIndexViaClient();
-  return all.get(listingId) || null;
+  // No full-collection scan — fail soft for SEO/OG.
+  return null;
 }
 
 /** True when Admin SDK can auth without hanging (service account or Cloud Run/FAH ADC). */
@@ -182,21 +200,11 @@ async function getListingViaAdmin(listingId: string): Promise<Listing | null> {
     // ignore
   }
 
-  try {
-    const snap = await db.collectionGroup("ads").get();
-    const hit = snap.docs.find((item) => item.id === listingId);
-    if (hit && looksLikeListing(hit.data())) {
-      return toListing(hit.id, hit.data(), sellerIdFromPath(hit.ref.path));
-    }
-  } catch (error) {
-    console.error("admin ads scan failed", listingId, error);
-  }
-
+  // Never scan the entire ads collection group in production.
   return null;
 }
 
-/** Resolve a listing by id for SEO / SSR / Open Graph. */
-export async function getListingById(id: string): Promise<Listing | null> {
+async function getListingByIdUncached(id: string): Promise<Listing | null> {
   const listingId = id.trim();
   if (!listingId) return null;
 
@@ -220,6 +228,9 @@ export async function getListingById(id: string): Promise<Listing | null> {
   return null;
 }
 
+/** Resolve a listing by id for SEO / SSR / Open Graph (per-request deduped). */
+export const getListingById = cache(getListingByIdUncached);
+
 export type SitemapListing = {
   id: string;
   updatedAt: string;
@@ -228,12 +239,37 @@ export type SitemapListing = {
 /** Full live listings for home SSR / sitemap (sorted like the client feed). */
 export async function getLiveListings(): Promise<Listing[]> {
   try {
-    const all = await loadAdsIndexViaClient();
-    return sortListings(
-      [...all.values()].filter((listing) => listing.status === "live"),
-    );
+    return await getCachedLiveListings();
   } catch (error) {
     console.error("getLiveListings failed", error);
+    try {
+      const all = await loadAdsIndexViaClient();
+      return sortListings(
+        [...all.values()].filter((listing) => listing.status === "live"),
+      );
+    } catch {
+      return [];
+    }
+  }
+}
+
+/** Related live ads in the same category (uses cached live index). */
+export async function getRelatedLiveListings(
+  categoryId: string,
+  excludeId: string,
+  limitCount = 4,
+): Promise<Listing[]> {
+  if (!categoryId) return [];
+  try {
+    const live = await getLiveListings();
+    return live
+      .filter(
+        (listing) =>
+          listing.categoryId === categoryId && listing.id !== excludeId,
+      )
+      .slice(0, limitCount);
+  } catch (error) {
+    console.error("getRelatedLiveListings failed", error);
     return [];
   }
 }

@@ -7,8 +7,10 @@ import { ListingGridSkeleton } from "@/components/PageSkeleton";
 import { SearchBar } from "@/components/SearchBar";
 import { useHomeSearch } from "@/context/HomeSearchContext";
 import { embedQuery } from "@/lib/embeddings";
+import { fetchListingEmbeddings } from "@/lib/listings-store";
 import { useListings } from "@/lib/use-listings";
 import { searchListings } from "@/lib/search";
+import type { Listing } from "@/data/types";
 
 function SearchResults() {
   const params = useSearchParams();
@@ -18,11 +20,34 @@ function SearchResults() {
   const { heroRef, docked, query, setQuery, region, setRegion } = useHomeSearch();
   const [queryEmbedding, setQueryEmbedding] = useState<number[] | null>(null);
   const [embedReady, setEmbedReady] = useState(!q.trim());
+  const [liveWithEmbeddings, setLiveWithEmbeddings] = useState<Listing[]>(live);
 
   useEffect(() => {
     setQuery(q);
     setRegion(regionParam);
   }, [q, regionParam, setQuery, setRegion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLiveWithEmbeddings(live);
+    void fetchListingEmbeddings().then((map) => {
+      if (cancelled || map.size === 0) return;
+      setLiveWithEmbeddings(
+        live.map((listing) => {
+          const row = map.get(listing.id);
+          if (!row?.embedding?.length) return listing;
+          return {
+            ...listing,
+            embedding: row.embedding,
+            embeddingSource: row.embeddingSource,
+          };
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [live]);
 
   useEffect(() => {
     const queryText = q.trim();
@@ -44,8 +69,8 @@ function SearchResults() {
   }, [q]);
 
   const listings = useMemo(
-    () => searchListings(live, q, regionParam, queryEmbedding),
-    [live, q, regionParam, queryEmbedding],
+    () => searchListings(liveWithEmbeddings, q, regionParam, queryEmbedding),
+    [liveWithEmbeddings, q, regionParam, queryEmbedding],
   );
 
   const heroSearchOpacity = 1 - docked;

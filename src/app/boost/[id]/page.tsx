@@ -6,18 +6,21 @@ import { BOOST_PACKAGES } from "@/data/seed";
 import { useAuth } from "@/context/AuthContext";
 import { auth } from "@/lib/firebase";
 import { formatGhs, isBoosted } from "@/lib/format";
-import { useListings } from "@/lib/use-listings";
+import { useSellerListings } from "@/lib/use-seller-listings";
 import { userFacingError } from "@/lib/user-errors";
 
 export default function BoostPage() {
   const { id } = useParams<{ id: string }>();
-  const { listings } = useListings();
-  const listing = listings.find((item) => item.id === id);
   const { user } = useAuth();
+  const { listings, ready } = useSellerListings(user?.uid);
+  const listing = listings.find((item) => item.id === id);
   const router = useRouter();
   const [paying, setPaying] = useState<string | null>(null);
   const [error, setError] = useState("");
 
+  if (!ready) {
+    return <p className="py-16 text-center text-muted">Loading…</p>;
+  }
   if (!listing) return <p className="py-16 text-center text-muted">Ad not found.</p>;
 
   const sellerId = listing.sellerId || listing.seller.id;

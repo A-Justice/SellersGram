@@ -27,7 +27,7 @@ import { updateListingDetails } from "@/lib/listings-store";
 import { placeOptionsForRegion, REGIONS } from "@/lib/regions";
 import { userFacingError } from "@/lib/user-errors";
 import { normalizeVideoUrlInput, parseVideoUrl } from "@/lib/video-url";
-import { useListings } from "@/lib/use-listings";
+import { useSellerListings } from "@/lib/use-seller-listings";
 
 type FieldErrors = ListingFieldErrors;
 type ConditionValue = "" | "new" | "used";
@@ -44,7 +44,7 @@ function focusField(id: string) {
 export default function EditListingPage() {
   const { id } = useParams<{ id: string }>();
   const { user, loading: authLoading } = useAuth();
-  const { listings, ready } = useListings();
+  const { listings, ready } = useSellerListings(user?.uid);
   const router = useRouter();
 
   const listing = listings.find((item) => item.id === id);

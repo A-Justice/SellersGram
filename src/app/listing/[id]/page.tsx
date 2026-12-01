@@ -11,7 +11,10 @@ import {
   listingOgImageUrl,
   siteOrigin,
 } from "@/lib/server/listing-og-meta";
-import { getListingById } from "@/lib/server/listings";
+import {
+  getListingById,
+  getRelatedLiveListings,
+} from "@/lib/server/listings";
 import { ListingPageClient } from "./ListingPageClient";
 
 /** Cache listing HTML/metadata briefly; client still streams live Firestore updates. */
@@ -169,11 +172,18 @@ function ListingJsonLd({ listing }: { listing: ListingRecord }) {
 export default async function ListingPage({ params }: PageProps) {
   const { id } = await params;
   const listing = await getListingById(id);
+  const related = listing
+    ? await getRelatedLiveListings(listing.categoryId, listing.id, 4)
+    : [];
 
   return (
     <>
       {listing ? <ListingJsonLd listing={listing} /> : null}
-      <ListingPageClient listingId={id} initialListing={listing} />
+      <ListingPageClient
+        listingId={id}
+        initialListing={listing}
+        relatedListings={related}
+      />
     </>
   );
 }

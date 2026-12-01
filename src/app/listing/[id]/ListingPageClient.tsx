@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Shield } from "lucide-react";
 import { DeleteAdButton } from "@/components/DeleteAdButton";
 import { ListingAttributes } from "@/components/ListingAttributes";
@@ -30,7 +30,7 @@ import { regionById } from "@/lib/regions";
 import { toWhatsAppLink } from "@/lib/phone";
 import { markSellerDigestSeen } from "@/lib/seller-digest";
 import { ListingDetailSkeleton } from "@/components/PageSkeleton";
-import { useListings } from "@/lib/use-listings";
+import { useSellerListing } from "@/lib/use-seller-listings";
 
 function defaultChatNote(title: string) {
   return `Hi, is "${title}" still available?`;
@@ -39,33 +39,26 @@ function defaultChatNote(title: string) {
 export function ListingPageClient({
   listingId,
   initialListing,
+  relatedListings = [],
 }: {
   listingId: string;
   initialListing: Listing | null;
+  relatedListings?: Listing[];
 }) {
-  const { listings, ready } = useListings();
-  const listing =
-    listings.find((item) => item.id === listingId) ||
-    (initialListing?.id === listingId ? initialListing : undefined);
+  const sellerIdFromSsr =
+    initialListing?.sellerId || initialListing?.seller.id || "";
+  const { listing, ready } = useSellerListing(
+    sellerIdFromSsr || undefined,
+    listingId,
+    initialListing,
+  );
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
   const noteSeeded = useRef(false);
   const { user } = useAuth();
   const router = useRouter();
-
-  const more = useMemo(
-    () =>
-      listings
-        .filter(
-          (item) =>
-            item.status === "live" &&
-            item.categoryId === listing?.categoryId &&
-            item.id !== listing?.id,
-        )
-        .slice(0, 4),
-    [listings, listing],
-  );
+  const more = relatedListings;
 
   const isMine = Boolean(
     user &&
@@ -213,6 +206,8 @@ export function ListingPageClient({
           </p>
           {isMine && (
             <ListingEngagementStats
+              sellerId={sellerId}
+              listingId={listing.id}
               viewCount={listing.viewCount}
               callInterestCount={listing.callInterestCount}
               className="mt-2"
@@ -241,7 +236,7 @@ export function ListingPageClient({
                     type="button"
                     className="inline-flex h-10 items-center rounded-full bg-ink px-4 text-sm font-semibold text-paper hover:bg-ink/90"
                     onClick={() => {
-                      void setListingStatus(listings, listing.id, "sold");
+                      void setListingStatus([listing], listing.id, "sold");
                     }}
                   >
                     Mark sold
@@ -253,7 +248,7 @@ export function ListingPageClient({
                   type="button"
                   className="inline-flex h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-paper hover:bg-accent-dark"
                   onClick={() => {
-                    void setListingStatus(listings, listing.id, "live");
+                    void setListingStatus([listing], listing.id, "live");
                   }}
                 >
                   Mark available

@@ -1,4 +1,11 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { subscribeListingEngagement } from "@/lib/engagement-store";
+
 type Props = {
+  sellerId?: string;
+  listingId?: string;
   viewCount?: number;
   callInterestCount?: number;
   className?: string;
@@ -7,11 +14,39 @@ type Props = {
 };
 
 export function ListingEngagementStats({
-  viewCount = 0,
-  callInterestCount = 0,
+  sellerId,
+  listingId,
+  viewCount: initialViewCount = 0,
+  callInterestCount: initialCallInterestCount = 0,
   className = "",
   showEmpty = false,
 }: Props) {
+  const [viewCount, setViewCount] = useState(initialViewCount);
+  const [callInterestCount, setCallInterestCount] = useState(
+    initialCallInterestCount,
+  );
+
+  useEffect(() => {
+    setViewCount(initialViewCount);
+    setCallInterestCount(initialCallInterestCount);
+  }, [initialViewCount, initialCallInterestCount]);
+
+  useEffect(() => {
+    if (!sellerId || !listingId) return;
+    return subscribeListingEngagement(
+      sellerId,
+      listingId,
+      (stats) => {
+        setViewCount(stats.viewCount);
+        setCallInterestCount(stats.callInterestCount);
+      },
+      {
+        viewCount: initialViewCount,
+        callInterestCount: initialCallInterestCount,
+      },
+    );
+  }, [sellerId, listingId, initialViewCount, initialCallInterestCount]);
+
   if (!showEmpty && !viewCount && !callInterestCount) return null;
 
   const viewsLabel = `${viewCount.toLocaleString()} view${viewCount === 1 ? "" : "s"}`;

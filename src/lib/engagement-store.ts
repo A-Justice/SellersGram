@@ -110,6 +110,77 @@ function viewerFromDoc(
   };
 }
 
+export type ListingEngagement = {
+  viewCount: number;
+  callInterestCount: number;
+};
+
+/** Live engagement counters (stats subdoc — not on the catalog ad doc). */
+export function subscribeListingEngagement(
+  sellerId: string,
+  listingId: string,
+  onChange: (stats: ListingEngagement) => void,
+  fallback?: ListingEngagement,
+): Unsubscribe {
+  if (!db || !sellerId || !listingId) {
+    onChange(fallback || { viewCount: 0, callInterestCount: 0 });
+    return () => undefined;
+  }
+
+  const nested = doc(
+    db,
+    "listings",
+    sellerId,
+    "ads",
+    listingId,
+    "stats",
+    "engagement",
+  );
+  const flat = doc(db, "listings", listingId, "stats", "engagement");
+
+  let nestedStats: ListingEngagement | null = null;
+  let flatStats: ListingEngagement | null = null;
+
+  const publish = () => {
+    const stats = nestedStats || flatStats || fallback;
+    onChange(stats || { viewCount: 0, callInterestCount: 0 });
+  };
+
+  const read = (data: Record<string, unknown> | undefined): ListingEngagement => ({
+    viewCount: typeof data?.viewCount === "number" ? data.viewCount : 0,
+    callInterestCount:
+      typeof data?.callInterestCount === "number" ? data.callInterestCount : 0,
+  });
+
+  const unsubNested = onSnapshot(
+    nested,
+    (snap) => {
+      nestedStats = snap.exists() ? read(snap.data()) : null;
+      publish();
+    },
+    () => {
+      nestedStats = null;
+      publish();
+    },
+  );
+  const unsubFlat = onSnapshot(
+    flat,
+    (snap) => {
+      flatStats = snap.exists() ? read(snap.data()) : null;
+      publish();
+    },
+    () => {
+      flatStats = null;
+      publish();
+    },
+  );
+
+  return () => {
+    unsubNested();
+    unsubFlat();
+  };
+}
+
 /** Seller-only: people who opened this listing while signed in. */
 export function subscribeListingViewers(
   sellerId: string,

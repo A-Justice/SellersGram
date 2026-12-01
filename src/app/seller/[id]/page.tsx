@@ -11,7 +11,7 @@ import { WhatsAppButton } from "@/components/WhatsAppButton";
 import type { Seller } from "@/data/types";
 import { db } from "@/lib/firebase";
 import { isAdminSystemUid } from "@/lib/owner";
-import { useListings } from "@/lib/use-listings";
+import { useSellerListings } from "@/lib/use-seller-listings";
 
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -78,7 +78,7 @@ function mergeSeller(
 
 export default function SellerPage() {
   const { id } = useParams<{ id: string }>();
-  const { listings, live, ready } = useListings();
+  const { listings, live, ready } = useSellerListings(id);
   const [profileSeller, setProfileSeller] = useState<Seller | null>(null);
   const [profileReady, setProfileReady] = useState(false);
 

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { useListings } from "@/lib/use-listings";
+import { sellerHasLiveAd } from "@/lib/listings-store";
 
 const STORAGE_AT = "vg-boost-promo-at";
 const STORAGE_NEVER = "vg-boost-promo-never";
@@ -35,18 +35,28 @@ function markBoostPromoNever() {
 /** Occasional nudge for sellers to boost — top placement, Google, free TikTok posts. */
 export function BoostPromoPrompt() {
   const { user } = useAuth();
-  const { listings, ready } = useListings();
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
+  const [hasOwnLiveAd, setHasOwnLiveAd] = useState(false);
+  const [ready, setReady] = useState(false);
 
-  const hasOwnLiveAd = Boolean(
-    user &&
-      listings.some(
-        (listing) =>
-          listing.status === "live" &&
-          (listing.sellerId === user.uid || listing.seller.id === user.uid),
-      ),
-  );
+  useEffect(() => {
+    if (!user?.uid) {
+      setHasOwnLiveAd(false);
+      setReady(true);
+      return;
+    }
+    let cancelled = false;
+    setReady(false);
+    void sellerHasLiveAd(user.uid).then((hasLive) => {
+      if (cancelled) return;
+      setHasOwnLiveAd(hasLive);
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
 
   useEffect(() => {
     if (!ready || !user || !hasOwnLiveAd) {

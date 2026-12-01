@@ -4,8 +4,11 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
+  getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -95,6 +98,11 @@ function toListing(id: string, data: Record<string, unknown>, sellerId?: string)
   };
 }
 
+function embeddingRef(listingId: string) {
+  if (!db) throw new Error("Firebase is not connected.");
+  return doc(db, "listingEmbeddings", listingId);
+}
+
 function toDoc(listing: Listing) {
   return {
     listingId: listing.id,
@@ -121,12 +129,92 @@ function toDoc(listing: Listing) {
     boostedUntil: listing.boostedUntil ?? null,
     createdAt: listing.createdAt,
     publishedAt: listing.publishedAt ?? null,
-    embedding: listing.embedding?.length ? listing.embedding : null,
-    embeddingSource: listing.embeddingSource || null,
+    // Keep legacy counters readable for ranking; new increments go to stats/engagement.
     viewCount: listing.viewCount ?? 0,
     callInterestCount: listing.callInterestCount ?? 0,
     updatedAt: serverTimestamp(),
   };
+}
+
+async function writeListingEmbedding(
+  listingId: string,
+  sellerId: string,
+  embedding: number[],
+  embeddingSource: string,
+) {
+  await setDoc(
+    embeddingRef(listingId),
+    {
+      listingId,
+      sellerId,
+      embedding,
+      embeddingSource,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true },
+  );
+  // Best-effort: strip vectors off the ad doc so catalog snapshots stay small.
+  try {
+    await setDoc(
+      listingRef(sellerId, listingId),
+      { embedding: deleteField(), embeddingSource: deleteField() },
+      { merge: true },
+    );
+  } catch {
+    // ignore
+  }
+}
+
+/** One-shot: does this seller have at least one live ad? */
+export async function sellerHasLiveAd(sellerId: string): Promise<boolean> {
+  if (!db || !sellerId) return false;
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, "listings", sellerId, "ads"),
+        where("status", "==", "live"),
+        limit(1),
+      ),
+    );
+    return !snap.empty;
+  } catch {
+    return false;
+  }
+}
+
+/** Realtime ads under one seller — for my-ads / seller profile / edit flows. */
+export function subscribeSellerListings(
+  sellerId: string,
+  onChange: (listings: Listing[]) => void,
+): Unsubscribe {
+  if (!db || !sellerId) {
+    onChange([]);
+    return () => undefined;
+  }
+  return onSnapshot(collection(db, "listings", sellerId, "ads"), (snap) => {
+    onChange(
+      snap.docs.map((item) => toListing(item.id, item.data(), sellerId)),
+    );
+  });
+}
+
+/** Realtime single listing under a seller folder. */
+export function subscribeListing(
+  sellerId: string,
+  listingId: string,
+  onChange: (listing: Listing | null) => void,
+): Unsubscribe {
+  if (!db || !sellerId || !listingId) {
+    onChange(null);
+    return () => undefined;
+  }
+  return onSnapshot(listingRef(sellerId, listingId), (snap) => {
+    if (!snap.exists()) {
+      onChange(null);
+      return;
+    }
+    onChange(toListing(snap.id, snap.data(), sellerId));
+  });
 }
 
 async function ensureSellerFolder(listing: Listing) {
@@ -219,8 +307,6 @@ export function subscribeListings(onChange: (listings: Listing[]) => void): Unsu
     onChange([...merged.values()]);
   };
 
-  void migrateFlatListings();
-
   const unsubNested = onSnapshot(collectionGroup(db, "ads"), (snap) => {
     nested.clear();
     for (const item of snap.docs) {
@@ -247,8 +333,24 @@ export function subscribeListings(onChange: (listings: Listing[]) => void): Unsu
 
 async function withEmbedding(listing: Listing): Promise<Listing> {
   const source = listingEmbedText(listing);
-  if (listing.embedding?.length && listing.embeddingSource === source) return listing;
+  if (listing.embedding?.length && listing.embeddingSource === source) {
+    return listing;
+  }
+  if (!db) return listing;
   try {
+    const existing = await getDoc(embeddingRef(listing.id));
+    if (existing.exists()) {
+      const data = existing.data();
+      const embedding = Array.isArray(data.embedding)
+        ? (data.embedding as number[])
+        : [];
+      const embeddingSource = data.embeddingSource
+        ? String(data.embeddingSource)
+        : "";
+      if (embedding.length && embeddingSource === source) {
+        return { ...listing, embedding, embeddingSource };
+      }
+    }
     const result = await Promise.race([
       embedDocuments([source]),
       new Promise<number[][]>((resolve) => {
@@ -257,6 +359,12 @@ async function withEmbedding(listing: Listing): Promise<Listing> {
     ]);
     const embedding = result[0];
     if (!embedding?.length) return listing;
+    await writeListingEmbedding(
+      listing.id,
+      sellerIdOf(listing),
+      embedding,
+      source,
+    );
     return { ...listing, embedding, embeddingSource: source };
   } catch {
     return listing;
@@ -274,6 +382,7 @@ export async function upsertListing(listing: Listing) {
 
 const backfillStarted = new Set<string>();
 
+/** Admin/seed only — do not call from the public feed subscription. */
 export async function backfillMissingEmbeddings(listings: Listing[], uid?: string) {
   if (!db || !uid) return;
   const missing = listings.filter((listing) => {
@@ -295,20 +404,44 @@ export async function backfillMissingEmbeddings(listings: Listing[], uid?: strin
           backfillStarted.delete(listing.id);
           return;
         }
-        await setDoc(
-          listingRef(sellerIdOf(listing), listing.id),
-          {
-            embedding,
-            embeddingSource: sources[index],
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true },
+        await writeListingEmbedding(
+          listing.id,
+          sellerIdOf(listing),
+          embedding,
+          sources[index]!,
         );
       }),
     );
   } catch {
     for (const listing of batchItems) backfillStarted.delete(listing.id);
   }
+}
+
+/** Load embedding vectors for search (separate from catalog docs). */
+export async function fetchListingEmbeddings(): Promise<
+  Map<string, { embedding: number[]; embeddingSource?: string }>
+> {
+  const map = new Map<string, { embedding: number[]; embeddingSource?: string }>();
+  if (!db) return map;
+  try {
+    const snap = await getDocs(collection(db, "listingEmbeddings"));
+    for (const item of snap.docs) {
+      const data = item.data();
+      const embedding = Array.isArray(data.embedding)
+        ? (data.embedding as number[])
+        : [];
+      if (!embedding.length) continue;
+      map.set(item.id, {
+        embedding,
+        embeddingSource: data.embeddingSource
+          ? String(data.embeddingSource)
+          : undefined,
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return map;
 }
 
 export async function setListingStatus(
@@ -458,6 +591,11 @@ export async function deleteListing(listing: Listing, idToken: string) {
 
   const sellerId = sellerIdOf(listing);
   await deleteDoc(listingRef(sellerId, listing.id));
+  try {
+    await deleteDoc(embeddingRef(listing.id));
+  } catch {
+    // Embedding doc may not exist.
+  }
   try {
     await deleteDoc(doc(db, "listings", listing.id));
   } catch {

@@ -1,6 +1,7 @@
 "use client";
 
 import { AuthProvider } from "@/context/AuthContext";
+import { ListingsProvider } from "@/context/ListingsContext";
 import { NotificationsProvider } from "@/context/NotificationsContext";
 import { AppShell } from "./AppShell";
 import { BoostPromoPrompt } from "./BoostPromoPrompt";
@@ -11,10 +12,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <AuthProvider>
       <NotificationsProvider>
-        <AppShell>{children}</AppShell>
-        <InstallPrompt />
-        <PushPrompt />
-        <BoostPromoPrompt />
+        <ListingsProvider>
+          <AppShell>{children}</AppShell>
+          <InstallPrompt />
+          <PushPrompt />
+          <BoostPromoPrompt />
+        </ListingsProvider>
       </NotificationsProvider>
     </AuthProvider>
   );
