@@ -1,13 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import {
-  collection,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from "firebase/firestore";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import type { ProtectOrder, ProtectOrderStatus } from "@/data/types";
 import { db } from "@/lib/firebase";
 
@@ -35,30 +29,33 @@ function toOrder(id: string, data: Record<string, unknown>): ProtectOrder {
   };
 }
 
+function sortOrders(items: ProtectOrder[]) {
+  return [...items].sort(
+    (a, b) =>
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+}
+
 export function useOrders(uid: string | undefined) {
   const [buying, setBuying] = useState<ProtectOrder[]>([]);
   const [selling, setSelling] = useState<ProtectOrder[]>([]);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!uid || !db) {
       setBuying([]);
       setSelling([]);
+      setError("");
       setReady(true);
       return;
     }
 
     setReady(false);
-    const buyQ = query(
-      collection(db, "orders"),
-      where("buyerId", "==", uid),
-      orderBy("createdAt", "desc"),
-    );
-    const sellQ = query(
-      collection(db, "orders"),
-      where("sellerId", "==", uid),
-      orderBy("createdAt", "desc"),
-    );
+    setError("");
+    // No orderBy — avoids composite-index failures that silently empty the list.
+    const buyQ = query(collection(db, "orders"), where("buyerId", "==", uid));
+    const sellQ = query(collection(db, "orders"), where("sellerId", "==", uid));
 
     let buyReady = false;
     let sellReady = false;
@@ -69,12 +66,14 @@ export function useOrders(uid: string | undefined) {
     const unsubBuy = onSnapshot(
       buyQ,
       (snap) => {
-        setBuying(snap.docs.map((item) => toOrder(item.id, item.data())));
+        setBuying(sortOrders(snap.docs.map((item) => toOrder(item.id, item.data()))));
         buyReady = true;
         mark();
       },
-      () => {
+      (err) => {
+        console.error("orders buyer query failed", err);
         setBuying([]);
+        setError("Could not load your orders. Pull to refresh or try again.");
         buyReady = true;
         mark();
       },
@@ -82,12 +81,14 @@ export function useOrders(uid: string | undefined) {
     const unsubSell = onSnapshot(
       sellQ,
       (snap) => {
-        setSelling(snap.docs.map((item) => toOrder(item.id, item.data())));
+        setSelling(sortOrders(snap.docs.map((item) => toOrder(item.id, item.data()))));
         sellReady = true;
         mark();
       },
-      () => {
+      (err) => {
+        console.error("orders seller query failed", err);
         setSelling([]);
+        setError((prev) => prev || "Could not load selling orders.");
         sellReady = true;
         mark();
       },
@@ -102,11 +103,8 @@ export function useOrders(uid: string | undefined) {
   const orders = useMemo(() => {
     const map = new Map<string, ProtectOrder>();
     for (const item of [...buying, ...selling]) map.set(item.id, item);
-    return [...map.values()].sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
+    return sortOrders([...map.values()]);
   }, [buying, selling]);
 
-  return { orders, buying, selling, ready };
+  return { orders, buying, selling, ready, error };
 }

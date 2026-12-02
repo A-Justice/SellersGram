@@ -42,6 +42,8 @@ export default function robots(): MetadataRoute.Robots {
           "/my-ads/",
           "/orders",
           "/orders/",
+          "/auth/",
+          "/auth/action",
           "/login",
           "/login/",
           "/sell",

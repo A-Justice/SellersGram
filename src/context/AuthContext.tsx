@@ -133,12 +133,19 @@ function profileNeedsEmailVerification(firebaseUser: User) {
   return hasPassword && !firebaseUser.emailVerified;
 }
 
+function appOrigin() {
+  return publicEnv.appUrl.replace(/\/$/, "") || "https://vendorsgram.com";
+}
+
+/** After Firebase applies the oob code, send people here (branded host). */
 function verificationContinueUrl() {
-  const origin = publicEnv.appUrl.replace(/\/$/, "") || "https://vendorsgram.com";
-  return `${origin}/login?verified=1`;
+  return `${appOrigin()}/?verified=1`;
 }
 
 async function sendVerificationFor(firebaseUser: User) {
+  // Pair with Firebase Console → Authentication → Templates → Action URL =
+  //   https://<host>/auth/action
+  // so the email opens our Vendors Gram page instead of firebaseapp.com.
   await sendEmailVerification(firebaseUser, {
     url: verificationContinueUrl(),
     handleCodeInApp: false,

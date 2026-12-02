@@ -34,7 +34,7 @@ function EmailVerificationGate() {
 
   useEffect(() => {
     if (loading || !needsEmailVerification) return;
-    if (pathname.startsWith("/login")) return;
+    if (pathname.startsWith("/login") || pathname.startsWith("/auth/")) return;
     router.replace(`/login?verify=1&next=${encodeURIComponent(pathname)}`);
   }, [loading, needsEmailVerification, pathname, router]);
 

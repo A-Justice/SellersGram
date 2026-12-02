@@ -213,7 +213,7 @@ function OrderCard({
 
 export default function OrdersPage() {
   const { user, loading } = useAuth();
-  const { buying, selling, ready } = useOrders(user?.uid);
+  const { buying, selling, ready, error: loadError } = useOrders(user?.uid);
   const [tab, setTab] = useState<"buying" | "selling">("buying");
 
   if (loading || !user) return <PageSkeleton />;
@@ -257,11 +257,18 @@ export default function OrdersPage() {
             ))}
           </div>
 
+          {loadError ? (
+            <p className="rounded-[24px] bg-paper p-6 text-sm text-red-700 shadow-[0_0_0_1px_var(--color-line)]">
+              {loadError}
+            </p>
+          ) : null}
+
           {list.length === 0 ? (
             <p className="rounded-[24px] bg-paper p-6 text-sm text-muted shadow-[0_0_0_1px_var(--color-line)]">
               No Protect orders yet. On any live ad you can choose{" "}
               <span className="font-medium text-ink">Safer pay · Protect</span>{" "}
-              — optional, under Chat.
+              — optional, under Chat. After Paystack, wait for “Protect active”
+              then open this page again.
             </p>
           ) : (
             <ul className="space-y-3">
