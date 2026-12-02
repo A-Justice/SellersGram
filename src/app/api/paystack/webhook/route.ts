@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fulfillBoostFromReference } from "@/lib/server/fulfill-boost";
 import { adminReady } from "@/lib/server/firebase-admin";
+import { fulfillOrderFromReference } from "@/lib/server/orders";
 import {
   isPaystackConfigured,
   verifyPaystackWebhookSignature,
@@ -53,27 +54,44 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing reference." }, { status: 400 });
   }
 
-  // Only fulfill boost references we created (vg-boost-...).
-  if (!reference.startsWith("vg-boost-")) {
-    return NextResponse.json({ ok: true, ignored: true });
-  }
-
   try {
-    const result = await fulfillBoostFromReference(reference);
-    if (!result.ok) {
-      // Still 200 for known business failures so Paystack does not hammer retries
-      // for payments that can never fulfill (bad metadata). Log-worthy cases return 500.
-      const retryable = result.status >= 500;
-      return NextResponse.json(
-        { error: result.error },
-        { status: retryable ? 500 : 200 },
-      );
+    if (reference.startsWith("vg-boost-")) {
+      const result = await fulfillBoostFromReference(reference);
+      if (!result.ok) {
+        // Still 200 for known business failures so Paystack does not hammer retries
+        // for payments that can never fulfill (bad metadata). Log-worthy cases return 500.
+        const retryable = result.status >= 500;
+        return NextResponse.json(
+          { error: result.error },
+          { status: retryable ? 500 : 200 },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        type: "boost",
+        alreadyApplied: result.alreadyApplied,
+        boostedUntil: result.boostedUntil,
+      });
     }
-    return NextResponse.json({
-      ok: true,
-      alreadyApplied: result.alreadyApplied,
-      boostedUntil: result.boostedUntil,
-    });
+
+    if (reference.startsWith("vg-order-")) {
+      const result = await fulfillOrderFromReference(reference);
+      if (!result.ok) {
+        const retryable = result.status >= 500;
+        return NextResponse.json(
+          { error: result.error },
+          { status: retryable ? 500 : 200 },
+        );
+      }
+      return NextResponse.json({
+        ok: true,
+        type: "protect_order",
+        alreadyApplied: result.alreadyApplied,
+        orderId: result.orderId,
+      });
+    }
+
+    return NextResponse.json({ ok: true, ignored: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Webhook failed.";
     console.error("Paystack webhook error", message);

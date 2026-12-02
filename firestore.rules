@@ -135,5 +135,26 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.sellerId == request.auth.uid);
       allow write: if false;
     }
+
+    // Protect escrow orders — buyer/seller read; all writes via Admin SDK.
+    match /orders/{orderId} {
+      allow read: if isAdmin() || (
+        signedIn() && (
+          resource.data.buyerId == request.auth.uid ||
+          resource.data.sellerId == request.auth.uid
+        )
+      );
+      allow write: if false;
+    }
+
+    // Release codes — Admin SDK only (never client-readable).
+    match /orderSecrets/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /listingEmbeddings/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }

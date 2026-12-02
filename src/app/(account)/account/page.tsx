@@ -6,6 +6,7 @@ import { AccountPageTitle } from "@/components/AccountShell";
 import { DeviceAlertsCard } from "@/components/DeviceAlertsCard";
 import { InstallAppCard } from "@/components/InstallAppCard";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { PayoutSetupCard } from "@/components/PayoutSetupCard";
 import { ProfileMediaCard } from "@/components/ProfileMediaCard";
 import { useAuth } from "@/context/AuthContext";
 import { authErrorMessage } from "@/lib/auth-errors";
@@ -198,6 +199,8 @@ function AccountContent() {
               </button>
             )}
           </form>
+
+          <PayoutSetupCard />
 
           <InstallAppCard />
           <DeviceAlertsCard />

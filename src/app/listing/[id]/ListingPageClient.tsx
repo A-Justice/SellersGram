@@ -30,6 +30,7 @@ import { regionById } from "@/lib/regions";
 import { toWhatsAppLink } from "@/lib/phone";
 import { markSellerDigestSeen } from "@/lib/seller-digest";
 import { ListingDetailSkeleton } from "@/components/PageSkeleton";
+import { ProtectPaySheet } from "@/components/ProtectPaySheet";
 import { useSellerListing } from "@/lib/use-seller-listings";
 
 function defaultChatNote(title: string) {
@@ -55,6 +56,7 @@ export function ListingPageClient({
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [protectOpen, setProtectOpen] = useState(false);
   const noteSeeded = useRef(false);
   const { user } = useAuth();
   const router = useRouter();
@@ -326,7 +328,30 @@ export function ListingPageClient({
               className="mt-3 h-20 w-full resize-none rounded-2xl bg-canvas px-3 py-2 text-sm outline-none"
             />
           )}
+          {!isMine ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  router.push(`/login?next=/listing/${listing.id}`);
+                  return;
+                }
+                setProtectOpen(true);
+              }}
+              className="mt-3 text-left text-xs font-medium text-muted underline-offset-2 hover:text-accent hover:underline"
+            >
+              Safer pay · Protect
+            </button>
+          ) : null}
         </div>
+
+        {!isMine ? (
+          <ProtectPaySheet
+            listing={listing}
+            open={protectOpen}
+            onClose={() => setProtectOpen(false)}
+          />
+        ) : null}
 
         <div>
           <h2 className="font-display text-xl">Details</h2>

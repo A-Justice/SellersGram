@@ -21,6 +21,11 @@ export function HomeHowItWorks() {
           <p className="mt-2 text-sm leading-relaxed text-muted">{copy}</p>
         </div>
       ))}
+      <p className="sm:col-span-3 text-sm leading-relaxed text-muted">
+        Prefer not to carry cash? Optional{" "}
+        <span className="font-medium text-ink">Protect</span> holds payment
+        until you meet — chat and meetup still work the usual way.
+      </p>
     </section>
   );
 }

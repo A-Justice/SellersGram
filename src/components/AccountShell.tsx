@@ -20,6 +20,7 @@ import { useAuth } from "@/context/AuthContext";
 const NAV = [
   { href: "/account", label: "Profile" },
   { href: "/my-ads", label: "My ads" },
+  { href: "/orders", label: "Orders" },
   { href: "/inbox", label: "Inbox" },
   { href: "/notifications", label: "Notifications" },
 ];

@@ -52,6 +52,11 @@ export const HOME_FAQS: FaqItem[] = [
     answer:
       "Meet in a public place, check the item before you pay, and prefer in-app chat so you have a record. Never pay in advance for delivery you have not agreed carefully. Report anything that feels off.",
   },
+  {
+    question: "What is Vendors Gram Protect?",
+    answer:
+      "Protect is optional safer pay. The buyer pays through Paystack; we hold the money until you meet. The buyer shares a release code only after checking the item; the seller redeems that code to get paid. You can still chat, call, and pay in person as usual.",
+  },
 ];
 
 export function siteOrigin() {

@@ -133,6 +133,48 @@ export type AppNotification = {
   createdAt: string;
 };
 
+export type ProtectOrderStatus =
+  | "pending_payment"
+  | "held"
+  | "released"
+  | "refunded"
+  | "expired";
+
+/** Optional Protect escrow order (Paystack-held until seller redeems). */
+export type ProtectOrder = {
+  id: string;
+  listingId: string;
+  sellerId: string;
+  buyerId: string;
+  title: string;
+  photoUrl: string;
+  amountGhs: number;
+  feeGhs: number;
+  totalGhs: number;
+  currency: "GHS";
+  status: ProtectOrderStatus;
+  paystackReference: string;
+  paidAt: string | null;
+  expiresAt: string | null;
+  releasedAt: string | null;
+  transferCode?: string | null;
+  transferStatus?: string | null;
+  lastError?: string | null;
+  createdAt: string;
+  /** Present only for the buyer via API while status is held. */
+  releaseCode?: string;
+};
+
+export type SellerPayout = {
+  type: "mobile_money" | "bank";
+  accountNumber: string;
+  bankCode?: string;
+  provider?: string;
+  accountName?: string;
+  recipientCode: string;
+  updatedAt: string;
+};
+
 /** Public listing comments — replies nest one level (YouTube-style). */
 export type ListingComment = {
   id: string;
