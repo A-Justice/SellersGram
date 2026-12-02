@@ -158,8 +158,9 @@ function LoginForm() {
         setError("Not verified yet. Open the link in your email, then try again.");
         return;
       }
-      setInfo("Email confirmed.");
       setEmailStep("form");
+      // Land on home after confirm (don't wait on the session effect).
+      router.replace("/");
     } catch (err) {
       setError(authErrorMessage(err));
     } finally {
