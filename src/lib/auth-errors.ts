@@ -8,6 +8,7 @@ const MESSAGES: Record<string, string> = {
   "auth/wrong-password": "Wrong email or password.",
   "auth/email-already-in-use": "That email already has an account. Sign in instead.",
   "auth/weak-password": "Use at least 6 characters for the password.",
+  "auth/requires-recent-login": "Sign in again to continue.",
   "auth/popup-closed-by-user": "Google sign-in was closed.",
   "auth/popup-blocked": "The browser blocked the Google popup. Allow popups and try again.",
   "auth/unauthorized-domain":

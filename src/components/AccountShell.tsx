@@ -82,7 +82,7 @@ export function AccountPageTitle({
 }
 
 function AccountShellInner({ children }: { children: ReactNode }) {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading, signOut, needsEmailVerification } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -90,10 +90,18 @@ function AccountShellInner({ children }: { children: ReactNode }) {
   const [mobileNavView, setMobileNavView] = useState(true);
 
   useEffect(() => {
-    if (!loading && !user) {
-      router.push(`/login?next=${encodeURIComponent(pathname)}`);
+    if (loading) return;
+    if (!user) {
+      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      return;
     }
-  }, [user, loading, router, pathname]);
+    // Unverified email/password users stay on login verify step — don't loop.
+    if (needsEmailVerification) {
+      router.replace(
+        `/login?verify=1&next=${encodeURIComponent(pathname)}`,
+      );
+    }
+  }, [user, loading, needsEmailVerification, router, pathname]);
 
   useEffect(() => {
     if (firstMount.current) {
@@ -113,7 +121,7 @@ function AccountShellInner({ children }: { children: ReactNode }) {
     router.push("/");
   }
 
-  if (loading || !user) {
+  if (loading || !user || needsEmailVerification) {
     return <AccountShellSkeleton />;
   }
 

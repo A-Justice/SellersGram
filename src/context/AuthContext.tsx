@@ -14,6 +14,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   RecaptchaVerifier,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
@@ -25,7 +26,7 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { isAuthPersistenceClosingError } from "@/lib/auth-errors";
 import { auth, db } from "@/lib/firebase";
-import { isFirebaseConfigured } from "@/lib/env";
+import { isFirebaseConfigured, publicEnv } from "@/lib/env";
 import { seedOwnerListings } from "@/lib/listings-store";
 import { isOwnerUid } from "@/lib/owner";
 import { toE164Phone } from "@/lib/phone";
@@ -55,20 +56,33 @@ export type ProfileUpdates = {
 
 export type ProfileMediaKind = "photo" | "banner";
 
+export type AuthFlowResult = {
+  needsName: boolean;
+  needsEmailVerification: boolean;
+};
+
 type AuthContextValue = {
   user: SessionUser | null;
   loading: boolean;
   firebaseReady: boolean;
   /** Phone user signed in but has no name/shop name yet. */
   needsName: boolean;
-  signInEmail: (email: string, password: string) => Promise<void>;
-  signUpEmail: (name: string, email: string, password: string) => Promise<void>;
-  signInGoogle: () => Promise<void>;
+  /** Email/password account that has not confirmed the email yet. */
+  needsEmailVerification: boolean;
+  signInEmail: (email: string, password: string) => Promise<AuthFlowResult>;
+  signUpEmail: (
+    name: string,
+    email: string,
+    password: string,
+  ) => Promise<AuthFlowResult>;
+  signInGoogle: () => Promise<AuthFlowResult>;
   startPhoneSignIn: (phone: string) => Promise<string>;
-  confirmPhoneCode: (code: string) => Promise<{ needsName: boolean }>;
+  confirmPhoneCode: (code: string) => Promise<AuthFlowResult>;
   completeProfileName: (name: string) => Promise<void>;
   updateAccountProfile: (updates: ProfileUpdates) => Promise<void>;
   updateProfileMedia: (kind: ProfileMediaKind, url: string | null) => Promise<void>;
+  resendEmailVerification: () => Promise<void>;
+  refreshEmailVerification: () => Promise<boolean>;
   clearPhoneSignIn: () => void;
   signOut: () => Promise<void>;
 };
@@ -111,9 +125,30 @@ function profileNeedsName(firebaseUser: User, existingName?: string | null) {
   return !name || name === "Seller";
 }
 
+/** Password accounts must verify email; Google/phone are already verified. */
+function profileNeedsEmailVerification(firebaseUser: User) {
+  const hasPassword = firebaseUser.providerData.some(
+    (provider) => provider.providerId === "password",
+  );
+  return hasPassword && !firebaseUser.emailVerified;
+}
+
+function verificationContinueUrl() {
+  const origin = publicEnv.appUrl.replace(/\/$/, "") || "https://vendorsgram.com";
+  return `${origin}/login?verified=1`;
+}
+
+async function sendVerificationFor(firebaseUser: User) {
+  await sendEmailVerification(firebaseUser, {
+    url: verificationContinueUrl(),
+    handleCodeInApp: false,
+  });
+}
+
 function sessionFromAuth(firebaseUser: User): {
   profile: SessionUser;
   needsName: boolean;
+  needsEmailVerification: boolean;
 } {
   const authPhone = firebaseUser.phoneNumber || "";
   const name = String(firebaseUser.displayName || "").trim();
@@ -130,14 +165,20 @@ function sessionFromAuth(firebaseUser: User): {
       role: roleFor(firebaseUser.uid),
     },
     needsName,
+    needsEmailVerification: profileNeedsEmailVerification(firebaseUser),
   };
 }
 
 async function ensureProfile(firebaseUser: User): Promise<{
   profile: SessionUser;
   needsName: boolean;
+  needsEmailVerification: boolean;
 }> {
-  if (!db) return sessionFromAuth(firebaseUser);
+  const needsEmailVerification = profileNeedsEmailVerification(firebaseUser);
+  if (!db) {
+    const fallback = sessionFromAuth(firebaseUser);
+    return { ...fallback, needsEmailVerification };
+  }
 
   try {
     const authPhone = firebaseUser.phoneNumber || "";
@@ -175,19 +216,21 @@ async function ensureProfile(firebaseUser: User): Promise<{
         phone: profile.phone,
         instagram: profile.instagram || null,
         role: profile.role,
+        emailVerified: firebaseUser.emailVerified,
         updatedAt: serverTimestamp(),
         ...(snap.exists() ? {} : { createdAt: serverTimestamp() }),
       },
       { merge: true },
     );
 
-    if (!needsName && isOwnerUid(profile.uid)) {
+    // Don't seed marketplace data until email (if required) and name are done.
+    if (!needsName && !needsEmailVerification && isOwnerUid(profile.uid)) {
       await seedOwnerListings(profile).catch((error) => {
         console.error("Could not seed listings", error);
       });
     }
 
-    return { profile, needsName };
+    return { profile, needsName, needsEmailVerification };
   } catch (error) {
     // Auth succeeded; don't leave the app signed-out if profile sync fails.
     console.error("Could not sync user profile", error);
@@ -199,11 +242,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsName, setNeedsName] = useState(false);
+  const [needsEmailVerification, setNeedsEmailVerification] = useState(false);
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setUser(null);
       setNeedsName(false);
+      setNeedsEmailVerification(false);
       setLoading(false);
       return;
     }
@@ -212,6 +257,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!firebaseUser) {
         setUser(null);
         setNeedsName(false);
+        setNeedsEmailVerification(false);
         setLoading(false);
         return;
       }
@@ -221,6 +267,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const result = await ensureProfile(firebaseUser);
         setUser(result.profile);
         setNeedsName(result.needsName);
+        setNeedsEmailVerification(result.needsEmailVerification);
       } finally {
         setLoading(false);
       }
@@ -233,6 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await ensureProfile(firebaseUser);
       setUser(result.profile);
       setNeedsName(result.needsName);
+      setNeedsEmailVerification(result.needsEmailVerification);
       return result;
     } finally {
       setLoading(false);
@@ -243,7 +291,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       if (!auth) throw new Error("Firebase is not configured yet.");
       const cred = await signInWithEmailAndPassword(auth, email, password);
-      await applySession(cred.user);
+      const result = await applySession(cred.user);
+      return {
+        needsName: result.needsName,
+        needsEmailVerification: result.needsEmailVerification,
+      };
     },
     [applySession],
   );
@@ -266,6 +318,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             email: cred.user.email,
             phone: cred.user.phoneNumber || "",
             role: roleFor(cred.user.uid),
+            emailVerified: false,
             updatedAt: serverTimestamp(),
             createdAt: serverTimestamp(),
           },
@@ -273,7 +326,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      await applySession(cred.user);
+      try {
+        await sendVerificationFor(cred.user);
+      } catch (error) {
+        console.error("Could not send verification email", error);
+        // Account exists; still block until verified — user can resend.
+      }
+
+      const result = await applySession(cred.user);
+      return {
+        needsName: result.needsName,
+        needsEmailVerification: result.needsEmailVerification,
+      };
     },
     [applySession],
   );
@@ -290,7 +354,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await sleep(400);
       cred = await signInWithPopup(auth, provider);
     }
-    await applySession(cred.user);
+    const result = await applySession(cred.user);
+    return {
+      needsName: result.needsName,
+      needsEmailVerification: result.needsEmailVerification,
+    };
   }, [applySession]);
 
   const clearPhoneSignIn = useCallback(() => {
@@ -335,7 +403,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearPhoneRecaptcha();
 
     const result = await applySession(cred.user);
-    return { needsName: result.needsName };
+    return {
+      needsName: result.needsName,
+      needsEmailVerification: result.needsEmailVerification,
+    };
   }, [applySession]);
 
   const completeProfileName = useCallback(async (rawName: string) => {
@@ -352,6 +423,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name,
           phone: auth.currentUser.phoneNumber || "",
           email: auth.currentUser.email,
+          emailVerified: auth.currentUser.emailVerified,
           updatedAt: serverTimestamp(),
         },
         { merge: true },
@@ -374,7 +446,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
     setNeedsName(false);
 
-    if (isOwnerUid(auth.currentUser.uid)) {
+    const stillNeedsEmail = profileNeedsEmailVerification(auth.currentUser);
+    setNeedsEmailVerification(stillNeedsEmail);
+
+    if (!stillNeedsEmail && isOwnerUid(auth.currentUser.uid)) {
       const profile: SessionUser = {
         uid: auth.currentUser.uid,
         name,
@@ -390,6 +465,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     }
   }, []);
+
+  const resendEmailVerification = useCallback(async () => {
+    if (!auth?.currentUser) throw new Error("Sign in again to resend the email.");
+    if (!profileNeedsEmailVerification(auth.currentUser)) {
+      setNeedsEmailVerification(false);
+      return;
+    }
+    await sendVerificationFor(auth.currentUser);
+  }, []);
+
+  const refreshEmailVerification = useCallback(async () => {
+    if (!auth?.currentUser) throw new Error("Sign in again to check verification.");
+    await auth.currentUser.reload();
+    const result = await applySession(auth.currentUser);
+    return !result.needsEmailVerification;
+  }, [applySession]);
 
   const updateAccountProfile = useCallback(async (updates: ProfileUpdates) => {
     if (!auth?.currentUser || !db) {
@@ -471,6 +562,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (auth) await firebaseSignOut(auth);
     setUser(null);
     setNeedsName(false);
+    setNeedsEmailVerification(false);
   }, [clearPhoneSignIn]);
 
   const value = useMemo(
@@ -479,6 +571,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       firebaseReady: isFirebaseConfigured,
       needsName,
+      needsEmailVerification,
       signInEmail,
       signUpEmail,
       signInGoogle,
@@ -487,6 +580,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completeProfileName,
       updateAccountProfile,
       updateProfileMedia,
+      resendEmailVerification,
+      refreshEmailVerification,
       clearPhoneSignIn,
       signOut,
     }),
@@ -494,6 +589,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       needsName,
+      needsEmailVerification,
       signInEmail,
       signUpEmail,
       signInGoogle,
@@ -502,6 +598,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completeProfileName,
       updateAccountProfile,
       updateProfileMedia,
+      resendEmailVerification,
+      refreshEmailVerification,
       clearPhoneSignIn,
       signOut,
     ],

@@ -1,6 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
 import { BottomNav } from "./BottomNav";
 import { Footer } from "./Footer";
 import { Header } from "./Header";
@@ -11,7 +13,8 @@ function isAccountArea(pathname: string) {
     pathname === "/account" ||
     pathname.startsWith("/my-ads") ||
     pathname.startsWith("/inbox") ||
-    pathname.startsWith("/notifications")
+    pathname.startsWith("/notifications") ||
+    pathname.startsWith("/orders")
   );
 }
 
@@ -24,6 +27,20 @@ function isFixedShell(pathname: string) {
   );
 }
 
+function EmailVerificationGate() {
+  const { loading, needsEmailVerification } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (loading || !needsEmailVerification) return;
+    if (pathname.startsWith("/login")) return;
+    router.replace(`/login?verify=1&next=${encodeURIComponent(pathname)}`);
+  }, [loading, needsEmailVerification, pathname, router]);
+
+  return null;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const admin = pathname.startsWith("/admin");
@@ -31,7 +48,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isHome = pathname === "/";
   const isSearch = pathname.startsWith("/search");
 
-  if (admin) return <>{children}</>;
+  if (admin) {
+    return (
+      <>
+        <EmailVerificationGate />
+        {children}
+      </>
+    );
+  }
 
   // Matches Header bar height (h-16 / lg:h-[4.25rem]) so content clears the fixed header.
   const headerSpacer = (
@@ -41,6 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (fixedShell) {
     return (
       <HomeSearchProvider enabled={false}>
+        <EmailVerificationGate />
         <div className="flex h-dvh flex-col overflow-hidden bg-canvas">
           <Header />
           {headerSpacer}
@@ -55,6 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <HomeSearchProvider enabled={isHome || isSearch}>
+      <EmailVerificationGate />
       <div className="flex min-h-dvh flex-col">
         <Header />
         {headerSpacer}
