@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { formatGhs } from "@/lib/format";
+import { homeFeedShuffleSalt, randomizeHomeListings } from "@/lib/home-feed";
 import { getLiveListings } from "@/lib/server/listings";
 import { isProductionSite } from "@/lib/env";
 import {
@@ -39,17 +40,19 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   const live = await getLiveListings();
+  const shuffleSalt = homeFeedShuffleSalt();
+  const randomized = randomizeHomeListings(live, shuffleSalt);
   const origin = siteOrigin();
   const itemList =
-    live.length > 0
+    randomized.length > 0
       ? {
           "@type": "ItemList",
           "@id": `${origin}/#live-ads`,
           name: "Live ads on Vendors Gram",
           description:
             "Fresh campus and local listings across Ghana on Vendors Gram.",
-          numberOfItems: Math.min(live.length, 20),
-          itemListElement: live.slice(0, 20).map((listing, index) => ({
+          numberOfItems: Math.min(randomized.length, 20),
+          itemListElement: randomized.slice(0, 20).map((listing, index) => ({
             "@type": "ListItem",
             position: index + 1,
             url: `${origin}/listing/${listing.id}`,
@@ -72,7 +75,7 @@ export default async function HomePage() {
           __html: jsonLdScript(homeGraphJsonLd(itemList)),
         }}
       />
-      <HomePageClient initialLive={live} />
+      <HomePageClient initialLive={live} shuffleSalt={shuffleSalt} />
     </>
   );
 }

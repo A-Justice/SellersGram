@@ -9,15 +9,18 @@ import type { Listing } from "@/data/types";
 import { categoryById } from "@/lib/categories";
 import { embedQuery } from "@/lib/embeddings";
 import { useHomeSearch } from "@/context/HomeSearchContext";
+import { randomizeHomeListings } from "@/lib/home-feed";
 import { searchListings } from "@/lib/search";
 import { useListings } from "@/lib/use-listings";
 
 function CategoryResults({
   slug,
   initialLive,
+  shuffleSalt,
 }: {
   slug: string;
   initialLive: Listing[];
+  shuffleSalt: string;
 }) {
   const searchParams = useSearchParams();
   const category = categoryById(slug);
@@ -53,12 +56,18 @@ function CategoryResults({
     };
   }, [q]);
 
-  const listings = useMemo(
-    () => searchListings(live, q, regionParam, queryEmbedding, slug),
-    [live, q, regionParam, queryEmbedding, slug],
-  );
+  const listings = useMemo(() => {
+    // Browse: randomize + spread sellers. Search-in-category: keep relevance order.
+    if (q.trim()) {
+      return searchListings(live, q, regionParam, queryEmbedding, slug);
+    }
+    const inCategory = ready
+      ? live.filter((listing) => listing.categoryId === slug)
+      : live;
+    return randomizeHomeListings(inCategory, shuffleSalt);
+  }, [live, q, regionParam, queryEmbedding, slug, ready, shuffleSalt]);
 
-  const resetKey = `${slug}|${q}|${regionParam}|${embedReady}|${ready ? "live" : "ssr"}`;
+  const resetKey = `${slug}|${q}|${regionParam}|${embedReady}|${shuffleSalt}|${ready ? "live" : "ssr"}`;
 
   if (!category) {
     return (
@@ -120,9 +129,11 @@ function CategoryResults({
 export function CategoryPageClient({
   slug,
   initialLive,
+  shuffleSalt,
 }: {
   slug: string;
   initialLive: Listing[];
+  shuffleSalt: string;
 }) {
   return (
     <Suspense
@@ -134,7 +145,11 @@ export function CategoryPageClient({
         </div>
       }
     >
-      <CategoryResults slug={slug} initialLive={initialLive} />
+      <CategoryResults
+        slug={slug}
+        initialLive={initialLive}
+        shuffleSalt={shuffleSalt}
+      />
     </Suspense>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CATEGORIES, categoryById } from "@/lib/categories";
 import { isProductionSite } from "@/lib/env";
+import { homeFeedShuffleSalt, randomizeHomeListings } from "@/lib/home-feed";
 import { getLiveListings } from "@/lib/server/listings";
 import {
   categorySeo,
@@ -67,7 +68,11 @@ export default async function CategoryPage({ params }: PageProps) {
   if (!category) notFound();
 
   const live = await getLiveListings();
-  const initialLive = live.filter((listing) => listing.categoryId === slug);
+  const shuffleSalt = `${homeFeedShuffleSalt()}:c:${slug}`;
+  const initialLive = randomizeHomeListings(
+    live.filter((listing) => listing.categoryId === slug),
+    shuffleSalt,
+  );
   const origin = siteOrigin();
   const { title, description, url } = categorySeo(
     category.name,
@@ -115,7 +120,11 @@ export default async function CategoryPage({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(graph) }}
       />
-      <CategoryPageClient slug={slug} initialLive={initialLive} />
+      <CategoryPageClient
+        slug={slug}
+        initialLive={initialLive}
+        shuffleSalt={shuffleSalt}
+      />
     </>
   );
 }

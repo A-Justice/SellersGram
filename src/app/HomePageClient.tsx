@@ -13,11 +13,19 @@ import { useAuth } from "@/context/AuthContext";
 import { useHomeSearch } from "@/context/HomeSearchContext";
 import type { Listing } from "@/data/types";
 import { isBoosted } from "@/lib/format";
+import { randomizeHomeListings } from "@/lib/home-feed";
 import { RECOMMENDED_COUNT, recommendListings } from "@/lib/recommendations";
 import { useListings } from "@/lib/use-listings";
 import { useUserInterests } from "@/lib/use-user-interests";
 
-export function HomePageClient({ initialLive }: { initialLive: Listing[] }) {
+export function HomePageClient({
+  initialLive,
+  shuffleSalt,
+}: {
+  initialLive: Listing[];
+  /** Stable salt from the server so SSR and hydration share one random order. */
+  shuffleSalt: string;
+}) {
   const { live: clientLive, ready } = useListings();
   const { user } = useAuth();
   const { interests, ready: interestsReady } = useUserInterests();
@@ -25,9 +33,14 @@ export function HomePageClient({ initialLive }: { initialLive: Listing[] }) {
 
   // SSR feed first; switch to realtime client data once Firestore hydrates.
   const live = ready ? clientLive : initialLive;
+  // Random pick among boosted (not "newest boosted"), then diversify sellers.
   const top = useMemo(
-    () => live.filter(isBoosted).slice(0, 4),
-    [live],
+    () =>
+      randomizeHomeListings(
+        live.filter(isBoosted),
+        `${shuffleSalt}:top`,
+      ).slice(0, 4),
+    [live, shuffleSalt],
   );
   const topIds = useMemo(() => new Set(top.map((item) => item.id)), [top]);
   // Never repeat an ad already shown in Top Ads.
@@ -43,15 +56,18 @@ export function HomePageClient({ initialLive }: { initialLive: Listing[] }) {
     [live, interests, user?.uid, topIds],
   );
   const showRecommended = Boolean(user && interestsReady && recommended.length);
-  // More ads — skip anything already shown in Top / Recommended.
+  // Fresh finds — full shuffle + seller round-robin so vendors never stack.
   const feed = useMemo(() => {
     const skip = new Set(topIds);
     if (showRecommended) {
       for (const item of recommended) skip.add(item.id);
     }
-    return live.filter((listing) => !skip.has(listing.id));
-  }, [live, topIds, recommended, showRecommended]);
-  const feedResetKey = `${ready ? "live" : "ssr"}:${feed.length}:${feed[0]?.id || ""}`;
+    return randomizeHomeListings(
+      live.filter((listing) => !skip.has(listing.id)),
+      `${shuffleSalt}:feed`,
+    );
+  }, [live, topIds, recommended, showRecommended, shuffleSalt]);
+  const feedResetKey = `${ready ? "live" : "ssr"}:${shuffleSalt}:${feed.length}:${feed[0]?.id || ""}`;
   const heroSearchOpacity = 1 - docked;
   const heroSearchShift = docked * 18;
   const heroSearchScale = 1 - docked * 0.05;
