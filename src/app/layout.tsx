@@ -30,6 +30,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en-GH"
       className={`${outfit.variable} ${syne.variable} antialiased`}
     >
+      <head>
+        {/* Impact requires the `value` attribute (not `content`). */}
+        <meta
+          name="impact-site-verification"
+          // @ts-expect-error `value` is not in the typed meta attributes
+          value="4cd8728b-9800-44cc-857c-56481eb7fe53"
+        />
+      </head>
       <body className="bg-canvas text-ink">
         <EnvBanner />
         <Providers>{children}</Providers>
